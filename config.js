@@ -302,10 +302,30 @@ async function initializeConfig(root, template) {
   }
 }
 
+function yamlParseFailure(error, lineOffset = 0) {
+  const pos = error?.linePos?.[0]
+  const rawLine = pos?.line
+  const rawCol = pos?.col
+  if (typeof rawLine !== 'number' || !Number.isSafeInteger(rawLine) || rawLine < 1) {
+    return failure('parse')
+  }
+  const line = rawLine + lineOffset
+  const hasCol = typeof rawCol === 'number' && Number.isSafeInteger(rawCol) && rawCol >= 1
+  const details = hasCol ? { line, col: rawCol } : { line }
+  const err = failure('parse', details)
+  err.message = hasCol
+    ? `${err.message} (line ${line}, col ${rawCol})`
+    : `${err.message} (line ${line})`
+  err.publicMessage = hasCol
+    ? `${err.publicMessage}（第 ${line} 行，第 ${rawCol} 列）`
+    : `${err.publicMessage}（第 ${line} 行）`
+  return err
+}
+
 function splitFrontmatter(text) {
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
   const lines = source.split(/\r?\n/)
-  if (!/^---[ \t]*$/.test(lines[0] ?? '')) return { yamlText: null, body: source }
+  if (!/^---[ \t]*$/.test(lines[0] ?? '')) return { yamlText: null, body: source, lineOffset: 0 }
   let end = -1
   for (let index = 1; index < lines.length; index++) {
     if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[index])) {
@@ -317,16 +337,17 @@ function splitFrontmatter(text) {
   return {
     yamlText: lines.slice(1, end).join('\n'),
     body: lines.slice(end + 1).join('\n'),
+    lineOffset: 1,
   }
 }
 
-function parseYaml(text) {
+function parseYaml(text, lineOffset = 0) {
   if (text.trim() === '') return {}
   let parsed
   try {
     parsed = yaml.parse(text, { logLevel: 'error', maxAliasCount: 20 })
-  } catch {
-    throw failure('parse')
+  } catch (error) {
+    throw yamlParseFailure(error, lineOffset)
   }
   if (parsed === null || parsed === undefined) return {}
   if (!isRecord(parsed)) throw failure('parse')
@@ -556,8 +577,8 @@ export async function loadConfig(cwd, overrides = {}, initFile = false) {
     }
   }
 
-  const { yamlText, body } = splitFrontmatter(text)
-  const fileConfig = pickConfig(parseYaml(yamlText ?? ''))
+  const { yamlText, body, lineOffset } = splitFrontmatter(text)
+  const fileConfig = pickConfig(parseYaml(yamlText ?? '', lineOffset))
   const overrideConfig = pickConfig(overrides)
   const raw = { ...fileConfig, ...overrideConfig }
 

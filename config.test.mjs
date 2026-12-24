@@ -278,18 +278,25 @@ test('frontmatter parsing handles BOM, CRLF, empty frontmatter, and plain markdo
 
 test('malformed frontmatter and YAML fail without exposing content or paths', async t => {
   const cases = [
-    ['---\nmodel: x/y\n正文', 'awareness-config-parse'],
-    ['---\n- a\n- b\n---\n正文', 'awareness-config-parse'],
-    ['---\nmodel: [secret-token-xyz\n---\n正文', 'awareness-config-parse'],
-    ['---\nmodel: [unclosed\n正文', 'awareness-config-parse'],
+    ['---\nmodel: x/y\n正文', 'awareness-config-parse', undefined],
+    ['---\n- a\n- b\n---\n正文', 'awareness-config-parse', undefined],
+    ['---\nmodel: [secret-token-xyz\n---\n正文', 'awareness-config-parse', { line: 2, col: 25 }],
+    ['---\nmodel: ok/one\nbad: [secret-token-xyz\n---\n正文', 'awareness-config-parse', { line: 3, col: 23 }],
+    ['---\nmodel: [unclosed\n正文', 'awareness-config-parse', undefined],
   ]
 
-  for (const [content, code] of cases) {
+  for (const [content, code, pos] of cases) {
     const dir = await workspace(t)
     await mkdir(join(dir, '.dsh'), { recursive: true })
     await writeFile(join(dir, '.dsh', 'awareness.md'), content, 'utf8')
     const error = await expectFailure(loadConfig(dir), code)
     assertSafe(error, dir, 'secret-token-xyz')
+    if (pos) {
+      assert.equal(error.line, pos.line)
+      assert.equal(error.col, pos.col)
+      assert.match(error.message, new RegExp(`line ${pos.line}, col ${pos.col}`))
+      assert.match(error.publicMessage, new RegExp(`第 ${pos.line} 行，第 ${pos.col} 列`))
+    }
   }
 })
 
