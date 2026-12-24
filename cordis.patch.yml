@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-awareness
+      name: '@local/dsh-awareness'
