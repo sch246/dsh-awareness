@@ -23,12 +23,64 @@ function fit(lines, budget) {
   return result
 }
 export const isHuman = m => m?.role === 'user' && m.source?.kind === 'user'
-export const conversation = messages => messages.filter(m => isHuman(m) || m.role === 'assistant' || m.role === 'tool')
-const observationText = m => m.content.map(b => {
+export const isAwareness = m => m?.role === 'user' && m.source?.kind === 'dsh-awareness'
+export const isMainMessage = m => isHuman(m) || m?.role === 'assistant' || m?.role === 'tool'
+// Progress counts model/user turns rather than individual parallel tool results.
+export const isProgressMessage = m => isHuman(m) || m?.role === 'assistant'
+export const hasPendingAwareness = agent =>
+  !!(agent?.inbox?.nextStep?.some(isAwareness) || agent?.inbox?.nextTurn?.some(isAwareness))
+export const conversation = messages => messages.filter(isMainMessage)
+export const progressMessages = messages => messages.filter(isProgressMessage)
+const observationText = m => (Array.isArray(m.content) ? m.content : []).map(b => {
   if (b.type === 'text') return b.text
   if (b.type === 'tool-call') return `[${b.name}: ${typeof b.input?.description === 'string' ? clip(b.input.description, 180) : ''}]`
   return ''
 }).filter(Boolean).join('\n')
+
+const sameMessage = (a, b) => a === b || (a.id && b.id ? a.id === b.id && a.role === b.role :
+  a.role === b.role && a.source?.kind === b.source?.kind &&
+  (a.role === 'tool' ? a.isError === b.isError : observationText(a) === observationText(b)))
+
+const messageKey = m => {
+  if (m.id) return `id:${m.id}`
+  const body = m.role === 'tool' ? `${m.source?.name ?? m.source?.toolName ?? ''}:${m.isError ? 1 : 0}` : observationText(m)
+  return `${m.role}:${m.source?.kind ?? ''}:${body}`
+}
+
+export function advanceMessageCount(previous, next) {
+  if (!Array.isArray(next) || !next.length) return 0
+  if (!Array.isArray(previous) || !previous.length) return next.length
+  if (previous.length <= next.length && previous.every((m, i) => sameMessage(m, next[i]))) {
+    return next.length - previous.length
+  }
+  const seen = new Map()
+  for (const m of previous) {
+    const k = messageKey(m)
+    seen.set(k, (seen.get(k) ?? 0) + 1)
+  }
+  let added = 0
+  for (const m of next) {
+    const k = messageKey(m)
+    const remaining = seen.get(k) ?? 0
+    if (remaining > 0) seen.set(k, remaining - 1)
+    else added++
+  }
+  return added
+}
+
+export function messagesAfterAwareness(messages) {
+  if (!Array.isArray(messages) || !messages.length) return null
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (isAwareness(messages[i])) {
+      let count = 0
+      for (let j = i + 1; j < messages.length; j++) {
+        if (isProgressMessage(messages[j])) count++
+      }
+      return count
+    }
+  }
+  return null
+}
 
 export function continuesConversation(previous, next) {
   return previous.length <= next.length && previous.every((m, i) => {

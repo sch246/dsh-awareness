@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { hostRequire } from './host.js'
 import * as plugin from './index.js'
 
-const root = process.env.DSH_ENGINE || '/root/dsh/engines/dsh-0.2.2-rc.5-contextos-f19e3d0'
+const root = process.env.DSH_ENGINE || process.cwd()
 const load = createRequire(root + '/packages/subagent/subagent/package.json')
 const { Context } = load('@deepseek-ai/cordis')
 const { LlmAdapter } = load('@deepseek-ai/dsh-llm')
@@ -36,10 +36,10 @@ test('rc5: real caller delivery, child tool loop, hard read-only guard and silen
   const script = [text('{"action":"invite","note":"核对 P6"}'), toolCall('read', 'one'), toolCall('write', 'two'),
     text('{"action":"silent"}'), text('{"action":"remind","note":"核实导出"}')]
   class Scripted extends LlmAdapter {
-    async resolveModel(provider, model) { return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'medium', name: 'Medium' }] } } }
+    async resolveModel(provider, model) { return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }] } } }
     async *stream(opts) { requests.push(opts); yield* script.shift() }
   }
-  ctx.llm.registerAdapter(['google', 'leaf', 'neko'], new Scripted())
+  ctx.llm.registerAdapter(['agy-cli', 'google', 'leaf', 'neko'], new Scripted())
   ctx.provide('contextProvider', { handlesSession: () => false, async readContextView() { return { rows: [
     { ref: 'parent#p:p1', kind: 'user', active: true, text: '请导出' },
   ] } } })
@@ -75,7 +75,7 @@ test('rc5: real caller delivery, child tool loop, hard read-only guard and silen
   assert.deepEqual(executed, ['read'])
   assert.match(JSON.stringify(requests[1].messages), /核对 P6/)
   assert.match(JSON.stringify(requests[1].messages), /pin one/)
-  assert.equal(requests[1].reasoningEffort, 'medium')
+  assert.equal(requests[1].reasoningEffort, 'low')
   assert.match(JSON.stringify(requests[2].messages), /P6 evidence/)
   assert.match((await call({ action: 'check', target: 'observer' })).advice, /核实导出/)
   assert.equal(children.length, 2)
@@ -95,7 +95,7 @@ test('rc5: plugin fiber dispose aborts an in-flight observer subagent without or
   const childStarted = Promise.withResolvers()
   const children = [], notices = []
   class Hanging extends LlmAdapter {
-    async resolveModel(provider, model) { return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'medium', name: 'Medium' }] } } }
+    async resolveModel(provider, model) { return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }] } } }
     async *stream(opts) {
       childStarted.resolve(opts)
       await new Promise((_, reject) => {
@@ -104,7 +104,7 @@ test('rc5: plugin fiber dispose aborts an in-flight observer subagent without or
       })
     }
   }
-  ctx.llm.registerAdapter(['google', 'leaf', 'neko'], new Hanging())
+  ctx.llm.registerAdapter(['agy-cli', 'google', 'leaf', 'neko'], new Hanging())
   ctx.provide('contextProvider', { handlesSession: () => false, async readContextView() { return { rows: [
     { ref: 'parent#p:p1', kind: 'user', active: true, text: '请导出' },
   ] } } })

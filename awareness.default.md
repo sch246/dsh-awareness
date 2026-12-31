@@ -1,8 +1,8 @@
 ---
 # 觉照 v2 工作区规则。每次巡检都会热读本文件；编辑保存后，下一次巡检即生效。
 # 模型可写成 provider/model，或分别写 provider 与 model。
-model: google/gemini-4-neon
-reasoningEffort: medium
+model: agy-cli/gemini-helium
+reasoningEffort: low
 # 只写一个 model 时，提醒者和观察者共用；需要分工时再分别写 sentinel / observer。
 # observer: none  # 纯提醒者模式，不启动观察者
 # sentinel: google/gemini-3.8-flash
@@ -10,12 +10,13 @@ reasoningEffort: medium
 # mode: dual      # dual | sentinel-only
 # observerPrompt: .dsh/awareness-observer.md  # 观察者额外的专属提示词文件
 # refs: []        # 固定加入提醒者上下文的 ContextOS 位置引用
-firstSeconds: 45
-minSeconds: 30
+firstSeconds: 180
+minSeconds: 180
 maxSeconds: 600
-cooldownSeconds: 180
+cooldownSeconds: 300
+minMessages: 6
 everySteps: 0
-recent: 16
+recent: 40
 maxUserChars: 48000
 # 正文是两个角色共用的原则；可在正文后用 "## 提醒者" / "## 观察者"
 # （或 "## Sentinel" / "## Observer"）分段追加各自专属的要求。

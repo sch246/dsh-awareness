@@ -21,16 +21,17 @@ const READ_BYTE_HEADROOM = 4 // UTF-8 encodes one scalar in at most 4 bytes.
 
 const ELLIPSIS = '…[截短]…'
 const DEFAULTS = Object.freeze({
-  provider: 'google',
-  model: 'gemini-4-neon',
-  reasoningEffort: 'medium',
+  provider: 'agy-cli',
+  model: 'gemini-helium',
+  reasoningEffort: 'low',
   autoStart: false,
-  firstSeconds: 45,
-  minSeconds: 30,
+  firstSeconds: 180,
+  minSeconds: 180,
   maxSeconds: 600,
-  cooldownSeconds: 180,
+  cooldownSeconds: 300,
+  minMessages: 6,
   everySteps: 0,
-  recent: 16,
+  recent: 40,
   maxUserChars: 48_000,
 })
 
@@ -39,6 +40,7 @@ const LIMITS = Object.freeze({
   minSeconds: [1, 86_400],
   maxSeconds: [1, 86_400],
   cooldownSeconds: [0, 86_400],
+  minMessages: [0, 200],
   everySteps: [0, 1_000],
   recent: [0, 200],
   maxUserChars: [1, 1_000_000],
@@ -58,6 +60,7 @@ const CONFIG_KEYS = Object.freeze([
   'minSeconds',
   'maxSeconds',
   'cooldownSeconds',
+  'minMessages',
   'everySteps',
   'recent',
   'maxUserChars',
@@ -615,6 +618,7 @@ export async function loadConfig(cwd, overrides = {}, initFile = false) {
   const minSeconds = integerField(raw.minSeconds, 'minSeconds', DEFAULTS.minSeconds)
   const maxSeconds = integerField(raw.maxSeconds, 'maxSeconds', DEFAULTS.maxSeconds)
   const cooldownSeconds = integerField(raw.cooldownSeconds, 'cooldownSeconds', DEFAULTS.cooldownSeconds)
+  const minMessages = integerField(raw.minMessages, 'minMessages', DEFAULTS.minMessages)
   const everySteps = integerField(raw.everySteps, 'everySteps', DEFAULTS.everySteps)
   const recent = integerField(raw.recent, 'recent', DEFAULTS.recent)
   const maxUserChars = integerField(raw.maxUserChars, 'maxUserChars', DEFAULTS.maxUserChars)
@@ -635,6 +639,7 @@ export async function loadConfig(cwd, overrides = {}, initFile = false) {
     minSeconds,
     maxSeconds,
     cooldownSeconds,
+    minMessages,
     everySteps,
     recent,
     maxUserChars,

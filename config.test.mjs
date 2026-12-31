@@ -61,8 +61,12 @@ test('missing workspace config falls back to the plugin template without writing
   assert.equal(config.path, join(resolve(dir), '.dsh', 'awareness.md'))
   assert.equal(config.exists, false)
   assert.equal(config.mode, 'dual')
-  assert.ok(config.sentinel?.provider && config.sentinel?.model)
+  assert.deepEqual(config.sentinel, { provider: 'agy-cli', model: 'gemini-helium', reasoningEffort: 'low' })
   assert.deepEqual(config.observer, config.sentinel)
+  assert.deepEqual(
+    [config.firstSeconds, config.minSeconds, config.maxSeconds, config.cooldownSeconds, config.minMessages, config.recent],
+    [180, 180, 600, 300, 6, 40],
+  )
   assert.ok(config.sentinelPrompt.length > 0)
   assert.equal(config.sentinelPrompt, config.observerPrompt)
   assert.ok(config.minSeconds >= 1 && config.maxSeconds >= config.minSeconds)
@@ -81,7 +85,7 @@ test('initFile creates the template exclusively and never overwrites', async t =
   await writeFile(join(dir, '.dsh', 'awareness.md'), custom, 'utf8')
   const second = await loadConfig(dir, {}, true)
   assert.equal(second.exists, true)
-  assert.deepEqual(second.sentinel, { provider: 'custom', model: 'other', reasoningEffort: 'medium' })
+  assert.deepEqual(second.sentinel, { provider: 'custom', model: 'other', reasoningEffort: 'low' })
   assert.equal(second.sentinelPrompt, '自定义原则')
   assert.equal(await readFile(join(dir, '.dsh', 'awareness.md'), 'utf8'), custom)
 })
@@ -100,14 +104,14 @@ test('concurrent initFile calls leave one complete config and no temp files', as
 
 test('model resolution, role inheritance, and mode combinations', async t => {
   const cases = [
-    ['provider/model', 'model: neko/gpt-6.2-sol', 'dual', { provider: 'neko', model: 'gpt-6.2-sol', reasoningEffort: 'medium' }, { provider: 'neko', model: 'gpt-6.2-sol', reasoningEffort: 'medium' }],
-    ['nested slash model', 'model: openrouter/anthropic/claude-3', 'dual', { provider: 'openrouter', model: 'anthropic/claude-3', reasoningEffort: 'medium' }, { provider: 'openrouter', model: 'anthropic/claude-3', reasoningEffort: 'medium' }],
+    ['provider/model', 'model: neko/gpt-6.2-sol', 'dual', { provider: 'neko', model: 'gpt-6.2-sol', reasoningEffort: 'low' }, { provider: 'neko', model: 'gpt-6.2-sol', reasoningEffort: 'low' }],
+    ['nested slash model', 'model: openrouter/anthropic/claude-3', 'dual', { provider: 'openrouter', model: 'anthropic/claude-3', reasoningEffort: 'low' }, { provider: 'openrouter', model: 'anthropic/claude-3', reasoningEffort: 'low' }],
     ['explicit provider+effort', 'provider: deep\nmodel: custom\nreasoningEffort: high', 'dual', { provider: 'deep', model: 'custom', reasoningEffort: 'high' }, { provider: 'deep', model: 'custom', reasoningEffort: 'high' }],
     ['object model', 'model:\n  provider: nested\n  model: deep\n  reasoningEffort: low', 'dual', { provider: 'nested', model: 'deep', reasoningEffort: 'low' }, { provider: 'nested', model: 'deep', reasoningEffort: 'low' }],
-    ['separate sentinel & observer', 'sentinel: neko/fast\nobserver:\n  provider: deep\n  model: slow\n  reasoningEffort: high', 'dual', { provider: 'neko', model: 'fast', reasoningEffort: 'medium' }, { provider: 'deep', model: 'slow', reasoningEffort: 'high' }],
-    ['short observer inherits base provider & effort', 'provider: base\nreasoningEffort: high\nobserver: other', 'dual', { provider: 'base', model: 'gemini-4-neon', reasoningEffort: 'high' }, { provider: 'base', model: 'other', reasoningEffort: 'high' }],
-    ['observer: none forces sentinel-only', 'mode: dual\nobserver: none', 'sentinel-only', { provider: 'google', model: 'gemini-4-neon', reasoningEffort: 'medium' }, null],
-    ['mode: sentinel-only drops observer', 'mode: sentinel-only\nobserver: google/other', 'sentinel-only', { provider: 'google', model: 'gemini-4-neon', reasoningEffort: 'medium' }, null],
+    ['separate sentinel & observer', 'sentinel: neko/fast\nobserver:\n  provider: deep\n  model: slow\n  reasoningEffort: high', 'dual', { provider: 'neko', model: 'fast', reasoningEffort: 'low' }, { provider: 'deep', model: 'slow', reasoningEffort: 'high' }],
+    ['short observer inherits base provider & effort', 'provider: base\nreasoningEffort: high\nobserver: other', 'dual', { provider: 'base', model: 'gemini-helium', reasoningEffort: 'high' }, { provider: 'base', model: 'other', reasoningEffort: 'high' }],
+    ['observer: none forces sentinel-only', 'mode: dual\nobserver: none', 'sentinel-only', { provider: 'agy-cli', model: 'gemini-helium', reasoningEffort: 'low' }, null],
+    ['mode: sentinel-only drops observer', 'mode: sentinel-only\nobserver: google/other', 'sentinel-only', { provider: 'agy-cli', model: 'gemini-helium', reasoningEffort: 'low' }, null],
   ]
 
   for (const [label, yaml, mode, sentinel, observer] of cases) {
@@ -173,14 +177,14 @@ test('refs, timing bounds, invalid config rejection, and session overrides', asy
   const validDir = await workspace(t)
   await putConfig(
     validDir,
-    'refs:\n  - " ref-one "\n  - ref-two\n  - ""\nfirstSeconds: 1\nminSeconds: 1\nmaxSeconds: 1\ncooldownSeconds: 0\neverySteps: 0\nrecent: 0\nmaxUserChars: 1',
+    'refs:\n  - " ref-one "\n  - ref-two\n  - ""\nfirstSeconds: 1\nminSeconds: 1\nmaxSeconds: 1\ncooldownSeconds: 0\nminMessages: 0\neverySteps: 0\nrecent: 0\nmaxUserChars: 1',
     '正文',
   )
   const valid = await loadConfig(validDir)
   assert.deepEqual(valid.refs, ['ref-one', 'ref-two'])
   assert.deepEqual(
-    [valid.firstSeconds, valid.minSeconds, valid.maxSeconds, valid.cooldownSeconds, valid.everySteps, valid.recent, valid.maxUserChars],
-    [1, 1, 1, 0, 0, 0, 1],
+    [valid.firstSeconds, valid.minSeconds, valid.maxSeconds, valid.cooldownSeconds, valid.minMessages, valid.everySteps, valid.recent, valid.maxUserChars],
+    [1, 1, 1, 0, 0, 0, 0, 1],
   )
 
   const singleRefDir = await workspace(t)
@@ -192,6 +196,8 @@ test('refs, timing bounds, invalid config rejection, and session overrides', asy
     'firstSeconds: 0',
     'minSeconds: 6\nmaxSeconds: 5',
     'cooldownSeconds: -1',
+    'minMessages: -1',
+    'minMessages: 201',
     'everySteps: 1001',
     'recent: 201',
     'maxUserChars: 1000001',
@@ -230,6 +236,7 @@ test('refs, timing bounds, invalid config rejection, and session overrides', asy
     minSeconds: 1,
     maxSeconds: 2,
     cooldownSeconds: 0,
+    minMessages: 2,
     everySteps: 3,
     recent: 2,
     maxUserChars: 1024,
@@ -244,6 +251,7 @@ test('refs, timing bounds, invalid config rejection, and session overrides', asy
   assert.deepEqual(overridden.sentinel, { provider: 'custom', model: 'model', reasoningEffort: 'high' })
   assert.deepEqual(overridden.refs, ['override-ref'])
   assert.equal(overridden.firstSeconds, 1)
+  assert.equal(overridden.minMessages, 2)
   assert.equal(await readFile(join(overrideDir, '.dsh', 'awareness.md'), 'utf8'), original)
 
   const ignored = await loadConfig(overrideDir, { firstSeconds: null, recent: undefined })
@@ -267,7 +275,7 @@ test('frontmatter parsing handles BOM, CRLF, empty frontmatter, and plain markdo
   await mkdir(join(bom, '.dsh'), { recursive: true })
   await writeFile(join(bom, '.dsh', 'awareness.md'), '\uFEFF---\r\nmodel: x/y\r\n---\r\n正文\r\n', 'utf8')
   const bomConfig = await loadConfig(bom)
-  assert.deepEqual(bomConfig.sentinel, { provider: 'x', model: 'y', reasoningEffort: 'medium' })
+  assert.deepEqual(bomConfig.sentinel, { provider: 'x', model: 'y', reasoningEffort: 'low' })
   assert.equal(bomConfig.sentinelPrompt, '正文')
 
   const empty = await workspace(t)
@@ -369,7 +377,7 @@ test('config symlinks that stay inside the workspace are readable', async t => {
   await symlink(join(dir, 'rules.md'), join(dir, '.dsh', 'awareness.md'))
   const config = await loadConfig(dir)
   assert.equal(config.exists, true)
-  assert.deepEqual(config.sentinel, { provider: 'inside', model: 'rules', reasoningEffort: 'medium' })
+  assert.deepEqual(config.sentinel, { provider: 'inside', model: 'rules', reasoningEffort: 'low' })
   assert.equal(config.sentinelPrompt, '内部规则')
 })
 

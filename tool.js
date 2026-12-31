@@ -3,7 +3,7 @@ import { hostRequire } from './host.js'
 import { ObservationFailure, failureReason } from './judge.js'
 import { principleText } from './context.js'
 
-export const timingKeys = ['firstSeconds', 'minSeconds', 'maxSeconds', 'cooldownSeconds', 'everySteps', 'recent', 'maxUserChars']
+export const timingKeys = ['firstSeconds', 'minSeconds', 'maxSeconds', 'cooldownSeconds', 'minMessages', 'everySteps', 'recent', 'maxUserChars']
 const text = { type: 'string' }
 const source = {
   text: { ...text, description: '直接挂载原则文字。text、file、ref 三选一。' },

@@ -5,13 +5,13 @@ import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import * as plugin from '@local/dsh-awareness'
 
-const root = process.env.DSH_ENGINE || '/root/dsh/engines/dsh-0.2.2-rc.5-contextos-f19e3d0'
+const root = process.env.DSH_ENGINE || process.cwd()
 const load = createRequire(root + '/packages/core/agent-loop/package.json')
 const { Context } = load('@deepseek-ai/cordis')
 const { Session } = load('@deepseek-ai/dsh-session')
 const { createUserMessage } = load('@deepseek-ai/dsh-llm')
 const { DshContextManager } = await import(
-  process.env.CONTEXT_OS_ENTRY || '/root/dsh/plugins/dsh-context-os/v0.2.2-rc5-window-221b8d3/packages/dsh-context-plugin/lib/index.js'
+  process.env.CONTEXT_OS_ENTRY || '@dsh-external/dsh-context-os'
 )
 
 async function waitFor(predicate, timeoutMs = 4000) {

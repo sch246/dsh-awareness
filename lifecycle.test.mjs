@@ -108,10 +108,10 @@ test('timing cadence, cooldown, step trigger, dedup, idle pause, and stop', asyn
 
   const edit = (cooldown, every) => writeFile(
     settings.path,
-    `---\nmodel: leaf/new\nminSeconds: 2\nmaxSeconds: 3\ncooldownSeconds: ${cooldown}\neverySteps: ${every}\nrecent: 0\n---\n复核`,
+    `---\nmodel: leaf/new\nminSeconds: 2\nmaxSeconds: 3\ncooldownSeconds: ${cooldown}\nminMessages: 0\neverySteps: ${every}\nrecent: 0\n---\n复核`,
   )
   await edit(60, 0)
-  replies.push(...['一', '二', '三', '三', '四'].map(note => ({ action: 'remind', note, seconds: 100 })))
+  replies.push(...['一', '二', '二', '三'].map(note => ({ action: 'remind', note, seconds: 100 })))
 
   stream()
   t.mock.timers.tick(1999)
@@ -124,26 +124,25 @@ test('timing cadence, cooldown, step trigger, dedup, idle pause, and stop', asyn
   assert.equal(calls[0].model, 'new')
   assert.deepEqual(JSON.parse(calls[0].messages[0].content[0].text).近期动作_用户编号从1开始, [])
 
-  // Next scheduled check clamps to maxSeconds=3 and is suppressed by cooldownSeconds=60.
-  t.mock.timers.tick(2999)
+  // During cooldownSeconds=60, automatic checks skip the LLM call completely instead of wasting tokens.
+  t.mock.timers.tick(3000)
   await realWait(15)
   assert.equal(calls.length, 1)
-  t.mock.timers.tick(1)
-  await waitFor(() => calls.length === 2)
-  await realWait(15)
-  assert.equal(notices.length, 1, 'cooldown')
+  assert.equal(notices.length, 1, 'cooldown skips model call')
 
-  // everySteps=2 triggers on second tool step; identical note is deduplicated.
+  // everySteps=2 triggers on second tool step once cooldown=0 and minSeconds has elapsed; identical note is deduplicated.
   await edit(0, 2)
+  t.mock.timers.tick(2000)
   step()
   await realWait(15)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 1)
   step()
   await waitFor(() => notices.length === 2)
 
   await edit(0, 1)
+  t.mock.timers.tick(2000)
   step()
-  await waitFor(() => calls.length === 4)
+  await waitFor(() => calls.length === 3)
   await realWait(15)
   assert.equal(notices.length, 2, 'dedup')
 
@@ -151,7 +150,7 @@ test('timing cadence, cooldown, step trigger, dedup, idle pause, and stop', asyn
   status('idle')
   t.mock.timers.tick(60_000)
   await realWait(15)
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 3)
 
   status('running')
   stream()
@@ -164,7 +163,7 @@ test('timing cadence, cooldown, step trigger, dedup, idle pause, and stop', asyn
   stream()
   t.mock.timers.tick(900_000)
   await realWait(20)
-  assert.equal(calls.length, 5)
+  assert.equal(calls.length, 4)
 })
 
 for (const event of ['stop', 'agent/disposed']) {
@@ -195,7 +194,7 @@ for (const event of ['stop', 'agent/disposed']) {
 test('automatic invite delivers only final assessment, next turn hot-reads firstSeconds', async t => {
   const { call, hooks, agent, stream, status, userMsg, services, calls, notices, replies } = setup(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const config = await call('start', { initFile: true })
+  const config = await call('start', { initFile: true, minMessages: 0 })
   const user = userMsg('新回合')
   services.contextProvider = { async readContextView() { return { rows: [{ ref: 'root#p:p1', kind: 'user', text: '实际任务' }] } } }
   const reviewed = []
@@ -209,13 +208,13 @@ test('automatic invite delivers only final assessment, next turn hot-reads first
   }
   replies.push({ action: 'invite', note: '初步疑点', seconds: 15 }, { action: 'invite', note: '初步疑点', seconds: 15 })
   stream()
-  t.mock.timers.tick(45_000)
+  t.mock.timers.tick(180_000)
   await waitFor(() => reviewed.length === 1)
   assert.match(reviewed[0].prompt[0].text, /初步疑点/)
   assert.equal(notices.length, 0)
 
   status('idle')
-  await writeFile(config.path, '---\nfirstSeconds: 1\n---\n本轮新规则')
+  await writeFile(config.path, '---\nfirstSeconds: 1\nminSeconds: 1\nminMessages: 0\n---\n本轮新规则')
   hooks['agent/inbox/inserted']({ agent, message: user })
   status('running')
   hooks['agent/inbox/claimed']({ agent, message: user })
@@ -241,7 +240,7 @@ test('in-flight invalidation, fenced/sanitized errors, and paged read-only conte
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const gate = Promise.withResolvers()
     env.replies.push(gate.promise)
-    await env.call('start', { firstSeconds: 1, mode: 'sentinel-only' })
+    await env.call('start', { firstSeconds: 1, minMessages: 0, mode: 'sentinel-only' })
     env.stream()
     t.mock.timers.tick(1000)
     await waitFor(() => env.calls.length === 1)
@@ -262,7 +261,7 @@ test('in-flight invalidation, fenced/sanitized errors, and paged read-only conte
       { kind: 'error', failure: { code: 'RATE_LIMIT', status: 429, message: '合成私有响应' } },
       { action: 'silent' },
     )
-    await env.call('start', { firstSeconds: 1, mode: 'sentinel-only' })
+    await env.call('start', { firstSeconds: 1, minSeconds: 1, cooldownSeconds: 0, minMessages: 0, mode: 'sentinel-only' })
     env.stream()
     t.mock.timers.tick(1000)
     await waitFor(() => env.notices.length === 1)
@@ -279,7 +278,7 @@ test('in-flight invalidation, fenced/sanitized errors, and paged read-only conte
     assert.match(env.warnings[1], /RATE_LIMIT.*429/)
     assert.doesNotMatch(env.warnings[1], /合成私有响应/)
 
-    t.mock.timers.tick(119_999)
+    t.mock.timers.tick(179_999)
     await realWait(15)
     assert.equal(env.calls.length, 3)
     t.mock.timers.tick(1)
@@ -317,4 +316,80 @@ test('in-flight invalidation, fenced/sanitized errors, and paged read-only conte
     assert.match(data.用户原话[0], /^开头.*截短.*结尾$/)
     assert.equal(data.用户原话[1], '下一条')
   }
+})
+
+test('requires both minSeconds and minMessages (counting steps, not parallel tool spam), backs off when stalled or right after awareness', async t => {
+  const { call, hooks, agent, stream, step, userMsg, calls, notices, replies } = setup(t)
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+
+  const inbox = agent.inbox = { nextStep: [], nextTurn: [] }
+  const rawInject = agent.inject
+  agent.inject = msg => {
+    inbox.nextStep.push(msg)
+    rawInject(msg)
+  }
+
+  const assistantMsg = (id, text) => ({ id, role: 'assistant', content: [{ type: 'text', text }] })
+  const toolMsg = (id, name = 'read') => ({ id, role: 'tool', source: { name }, isError: false, content: [{ type: 'text', text: 'ok' }] })
+
+  await call('start', { firstSeconds: 10, minSeconds: 10, maxSeconds: 120, cooldownSeconds: 0, minMessages: 3, everySteps: 2, mode: 'sentinel-only' })
+  replies.push(
+    { action: 'remind', note: '第一次提醒', seconds: 10 },
+    { action: 'remind', note: '第二次提醒', seconds: 10 },
+    { action: 'remind', note: '第三次提醒', seconds: 10 },
+  )
+
+  // 1 user + 1 assistant + 4 parallel tool results = only 2 progress steps (< minMessages=3): defers with zero LLM calls!
+  const msgs = [userMsg('任务'), assistantMsg('a1', '开始'), toolMsg('t1a'), toolMsg('t1b'), toolMsg('t1c'), toolMsg('t1d')]
+  stream({ messages: [...msgs] })
+  t.mock.timers.tick(10_000)
+  await realWait(20)
+  assert.equal(calls.length, 0)
+
+  // Another assistant step arrives (3 progress steps >= 3) while time gate elapsed -> wakes deferred check and sends reminder #1.
+  msgs.push(assistantMsg('a2', '继续'))
+  stream({ messages: [...msgs] })
+  await waitFor(() => notices.length === 1)
+  assert.equal(calls.length, 1)
+  assert.equal(inbox.nextStep.length, 1)
+
+  // Main session stalls with unconsumed awareness in inbox: even after long ticks, no LLM calls and no stacked reminders.
+  t.mock.timers.tick(10_000)
+  await realWait(20)
+  t.mock.timers.tick(20_000)
+  await realWait(20)
+  t.mock.timers.tick(40_000)
+  await realWait(20)
+  assert.equal(calls.length, 1)
+  assert.equal(notices.length, 1)
+
+  // Main session consumes awareness into conversation, then emits only 1 assistant + 4 parallel tools (= 1 step < 3): still backed off.
+  const consumed = inbox.nextStep.shift()
+  hooks['agent/inbox/claimed']({ agent, message: consumed })
+  msgs.push(consumed, assistantMsg('a3', '收到'), toolMsg('t2a'), toolMsg('t2b'), toolMsg('t2c'), toolMsg('t2d'))
+  stream({ messages: [...msgs] })
+  t.mock.timers.tick(80_000)
+  await realWait(20)
+  assert.equal(calls.length, 1)
+  assert.equal(notices.length, 1)
+
+  // Manual check still works on demand even while automatic checks are backed off.
+  const manual = await call('check', { target: 'sentinel' })
+  assert.equal(manual.action, 'remind')
+  assert.match(manual.advice, /第二次提醒/)
+  assert.equal(notices.length, 1)
+
+  // 3 more assistant steps + everySteps=2 satisfied, but minSeconds (10s) hasn't elapsed since last check!
+  // Both minSeconds and minMessages must pass before automatic trigger fires.
+  msgs.push(assistantMsg('a4', '推进'), toolMsg('t3'), assistantMsg('a5', '核对'), toolMsg('t4'), assistantMsg('a6', '收尾'))
+  stream({ messages: [...msgs] })
+  step()
+  step()
+  await realWait(20)
+  assert.equal(calls.length, 2)
+
+  // Once minSeconds (10s) elapses, automatic check triggers cleanly.
+  t.mock.timers.tick(10_000)
+  await waitFor(() => notices.length === 2)
+  assert.equal(calls.length, 3)
 })
